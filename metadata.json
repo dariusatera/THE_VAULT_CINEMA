@@ -1,0 +1,6 @@
+{
+  "name": "THE VAULT CINEMA",
+  "description": "A dark, brutalist underground concrete bunker and private 3D cinema archive powered by Three.js with volumetric projection, dynamic screen bounce lighting, client-side WebP compression, and persistent IndexedDB vault storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
