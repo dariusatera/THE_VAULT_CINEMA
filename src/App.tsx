@@ -19,7 +19,11 @@ import {
 import { generateSampleArchiveReel, processUploadedFiles } from './utils/mediaProcessor';
 import { vaultAudio } from './utils/audioSynth';
 import { formatBytes, verifyPin } from './utils/vaultMath';
-import type { GpuDetectionResult, GraphicsPreset } from './utils/gpuProfile';
+import {
+  resolveQualityConfig,
+  type GpuDetectionResult,
+  type GraphicsPreset,
+} from './utils/gpuProfile';
 import { VaultViewport, type VaultViewportHandle } from './components/VaultViewport';
 import { PinLockOverlay } from './components/PinLockOverlay';
 import { VaultHudDock } from './components/VaultHudDock';
@@ -350,16 +354,49 @@ export default function App() {
     });
   }, []);
 
-  const handleChangeGraphicsPreset = useCallback((graphicsPreset: GraphicsPreset) => {
-    setSettings((prev) => {
-      const shadowsEnabled =
-        graphicsPreset === 'eco' ? false : graphicsPreset === 'high' ? true : prev.shadowsEnabled;
-      const updated = { ...prev, graphicsPreset, shadowsEnabled };
-      saveVaultSettings(updated).catch(() => {});
-      return updated;
-    });
-    vaultAudio.playRelaySwitch();
+  const handleGpuDetected = useCallback((info: GpuDetectionResult) => {
+    setGpuInfo(info);
+    if (!info.isSoftwareGl) {
+      setSettings((prev) => {
+        if (prev.graphicsPreset !== 'auto') return prev;
+        const resolved = resolveQualityConfig('auto', info);
+        return {
+          ...prev,
+          bloomEnabled: resolved.bloomDefaultEnabled,
+          shadowsEnabled: resolved.shadowsEnabled,
+        };
+      });
+    }
   }, []);
+
+  const handleChangeGraphicsPreset = useCallback(
+    (graphicsPreset: GraphicsPreset) => {
+      setSettings((prev) => {
+        const refDetection: GpuDetectionResult =
+          graphicsPreset === 'auto' && gpuInfo
+            ? gpuInfo
+            : {
+                rendererName: gpuInfo?.rendererName ?? '',
+                isSoftwareGl: false,
+                isMobileGpu: false,
+                isIntegratedGpu: false,
+                isEntryDiscreteGpu: false,
+                recommendedTier: gpuInfo?.recommendedTier ?? 'balanced',
+              };
+        const resolved = resolveQualityConfig(graphicsPreset, refDetection);
+        const updated: VaultSettings = {
+          ...prev,
+          graphicsPreset,
+          bloomEnabled: resolved.bloomDefaultEnabled,
+          shadowsEnabled: resolved.shadowsEnabled,
+        };
+        saveVaultSettings(updated).catch(() => {});
+        return updated;
+      });
+      vaultAudio.playRelaySwitch();
+    },
+    [gpuInfo],
+  );
 
   const handleToggleShadows = useCallback(() => {
     setSettings((prev) => {
@@ -368,6 +405,10 @@ export default function App() {
       return updated;
     });
     vaultAudio.playRelaySwitch();
+  }, []);
+
+  const handleVirtualMove = useCallback((forward: number, right: number) => {
+    viewportRef.current?.setVirtualMove(forward, right);
   }, []);
 
   const handleChangeSlideshowInterval = useCallback((sec: number) => {
@@ -427,7 +468,7 @@ export default function App() {
         bloomEnabled={settings.bloomEnabled}
         graphicsPreset={settings.graphicsPreset}
         shadowsEnabled={settings.shadowsEnabled}
-        onGpuDetected={setGpuInfo}
+        onGpuDetected={handleGpuDetected}
         onNearTerminalChange={setNearTerminal}
         onPointerLockChange={setPointerLocked}
         onRequestExitCinemaSeat={handleRequestExitCinemaSeat}
@@ -472,6 +513,7 @@ export default function App() {
           onNextMedia={() => stepMedia(1)}
           onToggleMute={() => setPlayback((prev) => ({ ...prev, isMuted: !prev.isMuted }))}
           onLockVault={handleLockVault}
+          onVirtualMove={handleVirtualMove}
         />
       )}
 

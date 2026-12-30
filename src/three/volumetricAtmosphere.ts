@@ -37,18 +37,20 @@ const VOLUMETRIC_FRAGMENT_SHADER = `
   varying vec3 vWorldPos;
 
   void main() {
-    float axial = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
-    float distanceFade = mix(0.32, 1.0, pow(vUv.y, 0.9));
+    // Fade out well before hitting the cinema screen (vUv.y = 0 at screen, 1 at projector lens)
+    // so the beam never washes out screen blacks or causes milky glare!
+    float axial = smoothstep(0.08, 0.44, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
+    float distanceFade = mix(0.18, 1.0, pow(vUv.y, 1.15));
 
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     float ndotv = abs(dot(normalize(vNormalWorld), viewDir));
-    float edgeSoftness = pow(ndotv, 1.25);
+    float edgeSoftness = pow(ndotv, 1.55);
 
     float wave = 0.5 + 0.5 * sin(vUv.x * 25.1327 + uTime * 0.45 + sin(vUv.y * 9.0 - uTime * 0.7));
-    float dustHaze = 0.72 + 0.28 * wave;
+    float dustHaze = 0.74 + 0.26 * wave;
 
     float alpha = axial * distanceFade * edgeSoftness * dustHaze * uIntensity;
-    gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 0.42));
+    gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 0.16));
   }
 `;
 
@@ -164,22 +166,22 @@ export function createVolumetricAtmosphere(
 
   const setBeamColor = (color: THREE.Color, intensity: number) => {
     outerBeamMat.uniforms.uColor.value.copy(color);
-    const boost = options.dualVolumetricCone ? 1.0 : 1.28;
+    const boost = options.dualVolumetricCone ? 1.0 : 1.18;
     outerBeamMat.uniforms.uIntensity.value = THREE.MathUtils.clamp(
-      (0.18 + intensity * 0.24) * boost,
-      0.18,
-      0.44,
+      (0.075 + intensity * 0.095) * boost,
+      0.06,
+      0.16,
     );
     if (innerBeamMat) {
-      innerBeamMat.uniforms.uColor.value.copy(color).lerp(_whiteTint, 0.25);
+      innerBeamMat.uniforms.uColor.value.copy(color).lerp(_whiteTint, 0.2);
       innerBeamMat.uniforms.uIntensity.value = THREE.MathUtils.clamp(
-        0.12 + intensity * 0.18,
-        0.1,
-        0.3,
+        0.045 + intensity * 0.065,
+        0.04,
+        0.11,
       );
     }
     dustMat.color.copy(color).lerp(_whiteTint, 0.35);
-    dustMat.opacity = THREE.MathUtils.clamp(0.32 + intensity * 0.24, 0.28, 0.56);
+    dustMat.opacity = THREE.MathUtils.clamp(0.2 + intensity * 0.16, 0.18, 0.38);
   };
 
   let dustAccumDt = 0;

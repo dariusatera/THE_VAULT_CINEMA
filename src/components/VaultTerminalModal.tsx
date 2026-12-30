@@ -129,19 +129,19 @@ export function VaultTerminalModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 md:p-6 bg-black/72"
+      className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/72"
       role="dialog"
       aria-modal="true"
       aria-label="Vault Archive Terminal"
     >
-      <div className="w-full max-w-[960px] max-h-[86vh] flex flex-col bg-[#0a0d13]/98 border border-white/14 shadow-[0_28px_80px_rgba(0,0,0,0.85)] overflow-hidden">
+      <div className="w-full max-w-[960px] max-h-[88vh] flex flex-col bg-[#0a0d13]/98 border border-white/14 shadow-[0_28px_80px_rgba(0,0,0,0.85)] overflow-hidden">
         {/* Terminal Header Bar */}
-        <header className="flex items-center justify-between gap-4 px-5 py-4 border-b border-white/10 bg-[#0d1118]">
+        <header className="flex items-center justify-between gap-3 px-3.5 py-3 sm:px-5 sm:py-4 border-b border-white/10 bg-[#0d1118]">
           <div className="min-w-0">
-            <h2 className="font-display text-2xl font-bold tracking-[0.12em] text-slate-100 leading-none">
+            <h2 className="font-display text-lg sm:text-2xl font-bold tracking-[0.1em] sm:tracking-[0.12em] text-slate-100 leading-none truncate">
               VAULT ARCHIVE TERMINAL
             </h2>
-            <p className="mt-1 text-xs text-slate-400 font-mono-tech">
+            <p className="mt-1 text-[11px] sm:text-xs text-slate-400 font-mono-tech truncate">
               IndexedDB Local Vault · {mediaItems.length} Stored ·{' '}
               {formatBytes(summary.totalCompressedBytes)} Used
               {summary.totalSavedBytes > 0 && (
@@ -157,10 +157,11 @@ export function VaultTerminalModal({
             type="button"
             onClick={onClose}
             aria-label="Close Vault Terminal"
-            className="h-9 px-3 flex items-center gap-1.5 border border-white/12 bg-[#131822] text-xs font-medium text-slate-300 hover:border-amber-500/50 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="h-9 px-2.5 sm:px-3 flex items-center gap-1.5 border border-white/12 bg-[#131822] text-xs font-medium text-slate-300 hover:border-amber-500/50 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
-            Close [Esc]
+            <span>Close</span>
+            <span className="hidden sm:inline">[Esc]</span>
           </button>
         </header>
 
@@ -168,7 +169,7 @@ export function VaultTerminalModal({
         <div
           role="tablist"
           aria-label="Terminal Sections"
-          className="flex items-center gap-1 px-5 py-2.5 border-b border-white/10 bg-[#0b0e14]"
+          className="flex items-center gap-1 px-3.5 sm:px-5 py-2.5 border-b border-white/10 bg-[#0b0e14] overflow-x-auto"
         >
           <button
             type="button"
@@ -217,7 +218,7 @@ export function VaultTerminalModal({
         </div>
 
         {/* Scrollable Content Pane */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-5">
           {activeTab === 'archive' && (
             <>
               {/* Multi-File Upload Dropzone */}
@@ -697,12 +698,13 @@ export function VaultTerminalModal({
                   {/* Graphics Quality Preset Selector */}
                   <div className="space-y-2 pt-1">
                     <div className="text-xs text-slate-300">Graphics Profile</div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       {(
                         [
                           { id: 'auto', label: 'Auto' },
+                          { id: 'mobile', label: 'Helio G99' },
                           { id: 'eco', label: 'Intel UHD' },
-                          { id: 'balanced', label: 'Balanced' },
+                          { id: 'balanced', label: 'RTX 2050' },
                           { id: 'high', label: 'High' },
                         ] as Array<{ id: GraphicsPreset; label: string }>
                       ).map((opt) => (
@@ -711,7 +713,7 @@ export function VaultTerminalModal({
                           type="button"
                           onClick={() => onChangeGraphicsPreset(opt.id)}
                           aria-pressed={settings.graphicsPreset === opt.id}
-                          className={`h-8 px-2 border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                          className={`h-8 px-2.5 border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                             settings.graphicsPreset === opt.id
                               ? 'border-amber-500 bg-amber-500/20 text-amber-300'
                               : 'border-white/12 bg-[#131822] text-slate-400 hover:text-white'
@@ -722,16 +724,23 @@ export function VaultTerminalModal({
                       ))}
                     </div>
                     <p className="text-[11px] text-slate-400">
-                      Intel UHD mode caps pixel ratio at 1.0x, uses low-res bloom, instanced meshes,
-                      and single-pass bounce lighting for smooth 60 FPS.
+                      {settings.graphicsPreset === 'mobile'
+                        ? 'Helio G99 (Mali-G57): 512px PBR textures, zero-cost optical LED/lens halos (no FBO flushes), 160 dust motes, and auto 60 FPS DRS.'
+                        : settings.graphicsPreset === 'eco'
+                          ? 'Intel UHD Max 60 FPS: 512px PBR textures, static baked 1024px shadows (0ms/frame), dual volumetric beam, optical glow halos, and auto 60 FPS DRS.'
+                          : settings.graphicsPreset === 'balanced'
+                            ? 'RTX 2050 (4GB): 1.25x pixel cap, static baked 1024px soft shadows, selective HDR bloom (glare-free), and auto DRS.'
+                            : settings.graphicsPreset === 'high'
+                              ? 'High: 1.75x pixel ratio, static soft shadows, selective HDR bloom, dual volumetric beams, and 400 drifting dust motes.'
+                              : 'Auto detects Helio G99, Intel UHD, RTX 2050, or desktop GPUs and maximizes visual quality while keeping 60 FPS via DRS.'}
                     </p>
                   </div>
 
                   <div className="flex items-center justify-between gap-3 py-2 border-y border-white/8">
                     <div>
-                      <div className="text-xs text-slate-200">Bloom Post-Processing</div>
+                      <div className="text-xs text-slate-200">Full Post-Process Bloom</div>
                       <div className="text-[11px] text-slate-400">
-                        Disable for fastest single-pass rendering on low-power iGPUs
+                        Optical halos stay active at 0ms when off (fastest 60 FPS on Intel UHD & Helio G99)
                       </div>
                     </div>
                     <button
@@ -744,15 +753,15 @@ export function VaultTerminalModal({
                           : 'border-white/12 bg-[#131822] text-slate-400'
                       }`}
                     >
-                      {settings.bloomEnabled ? 'Enabled' : 'Disabled'}
+                      {settings.bloomEnabled ? 'Enabled' : 'Optical Only'}
                     </button>
                   </div>
 
                   <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/8">
                     <div>
-                      <div className="text-xs text-slate-200">Real-Time Soft Shadows</div>
+                      <div className="text-xs text-slate-200">Static Baked Soft Shadows</div>
                       <div className="text-[11px] text-slate-400">
-                        Recommended off on Intel UHD integrated graphics
+                        Rendered once (0ms/frame) — crisp shadows even on Intel UHD & RTX 2050
                       </div>
                     </div>
                     <button

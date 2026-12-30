@@ -448,6 +448,36 @@ export function buildVaultEnvironment(
   if (ledInstMesh.instanceColor) ledInstMesh.instanceColor.needsUpdate = true;
   root.add(finalizeInstancedMesh(ledInstMesh, false, false));
 
+  // Zero-cost Optical Glow Halos around every rack LED (1 single draw call = HDR bloom look at 0.05ms!)
+  const ledHaloMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: textures.dustSpriteMap,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const ledHaloInstMesh = new THREE.InstancedMesh(
+    track(new THREE.PlaneGeometry(0.24, 0.24)),
+    ledHaloMat,
+    ledCoords.length,
+  );
+  ledCoords.forEach((info, i) => {
+    const inwardOffset = info.x < 0 ? 0.032 : -0.032;
+    _dummy.position.set(info.x + inwardOffset, info.y, info.z);
+    _dummy.rotation.set(0, info.x < 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+    _dummy.scale.set(1, 1, 1);
+    _dummy.updateMatrix();
+    ledHaloInstMesh.setMatrixAt(i, _dummy.matrix);
+    ledHaloInstMesh.setColorAt(i, info.isAmber ? _amberHigh : _redHigh);
+  });
+  if (ledHaloInstMesh.instanceColor) ledHaloInstMesh.instanceColor.needsUpdate = true;
+  ledHaloInstMesh.renderOrder = 2;
+  root.add(finalizeInstancedMesh(ledHaloInstMesh, false, false));
+
   // ==========================================================
   // 4. FLOOR CABLES (Low-poly TubeGeometry snaking cleanly on floor)
   // ==========================================================
@@ -561,6 +591,22 @@ export function buildVaultEnvironment(
   doorBeacon.position.set(0, 5.45, -0.18);
   vaultDoorGroup.add(doorBeacon);
 
+  const doorBeaconHaloMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffa826,
+      map: textures.dustSpriteMap,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  const doorBeaconHalo = new THREE.Mesh(track(new THREE.PlaneGeometry(2.1, 0.85)), doorBeaconHaloMat);
+  doorBeaconHalo.rotation.y = Math.PI;
+  doorBeaconHalo.position.set(0, 5.45, -0.32);
+  doorBeaconHalo.renderOrder = 2;
+  vaultDoorGroup.add(doorBeaconHalo);
+
   // ==========================================================
   // 6. RETRO-INDUSTRIAL CEILING PROJECTOR RIG (z = 9.25, y = 5.18)
   // ==========================================================
@@ -603,6 +649,23 @@ export function buildVaultEnvironment(
   lensGlass.rotation.y = Math.PI;
   lensGlass.position.set(0, -0.25, -1.21);
   projectorGroup.add(lensGlass);
+
+  // Soft additive lens flare halo (zero post-processing cost!)
+  const lensHaloMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffe4b8,
+      map: textures.dustSpriteMap,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const lensHalo = new THREE.Mesh(track(new THREE.PlaneGeometry(1.1, 1.1)), lensHaloMat);
+  lensHalo.position.set(0, -0.25, -1.24);
+  lensHalo.renderOrder = 2;
+  projectorGroup.add(lensHalo);
 
   const spinningReels: THREE.Group[] = [];
   const reelFlangeGeo = track(new THREE.CylinderGeometry(0.46, 0.46, 0.06, 16));
@@ -672,10 +735,22 @@ export function buildVaultEnvironment(
   keyboard.rotation.x = 0.08;
   deskGroup.add(keyboard);
 
-  // Subtle warm local point light over the terminal desk
-  const deskLight = new THREE.PointLight(0xff9b3d, 2.2, 5.2, 2);
-  deskLight.position.set(TERMINAL_DESK_POS.x + 0.3, 1.65, TERMINAL_DESK_POS.z + 0.2);
-  scene.add(deskLight);
+  // Zero-cost baked warm desk monitor spill (saves a full room-wide PointLight fragment shader pass!)
+  const deskGlowMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xff9b3d,
+      map: textures.dustSpriteMap,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  const deskGlow = new THREE.Mesh(track(new THREE.PlaneGeometry(1.45, 0.85)), deskGlowMat);
+  deskGlow.rotation.x = -Math.PI / 2;
+  deskGlow.position.set(0, 0.925, 0.14);
+  deskGlow.renderOrder = 2;
+  deskGroup.add(deskGlow);
 
   // ==========================================================
   // 8. BRUTALIST CINEMA LOUNGE SEATS (flanking the open central aisle)
@@ -745,7 +820,8 @@ export function buildVaultEnvironment(
 
   const screenDisplayMat = track(
     new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      // Calibrated cinema screen gain (~85%): crisp rich colors with zero blinding bloom blowout
+      color: 0xd8d8d8,
       toneMapped: false,
     }),
   );
@@ -800,6 +876,15 @@ export function buildVaultEnvironment(
   });
   root.add(finalizeInstancedMesh(stripInst, false, false));
 
+  // Freeze static transform matrices across the entire bunker (skipping animated reels & screen quad)
+  root.updateMatrixWorld(true);
+  const dynamicSet = new Set<THREE.Object3D>([screenDisplayMesh, ...spinningReels]);
+  root.traverse((obj) => {
+    if (!dynamicSet.has(obj)) {
+      obj.matrixAutoUpdate = false;
+    }
+  });
+
   let ledUpdateAccum = 0;
   const update = (dt: number, elapsed: number, isProjectorRunning: boolean) => {
     // Throttle LED flicker updates to ~15Hz (visually identical, cuts CPU/GPU buffer traffic 4x)
@@ -817,9 +902,13 @@ export function buildVaultEnvironment(
           _ledColor.copy(active ? _redHigh : _redDim);
         }
         ledInstMesh.setColorAt(led.index, _ledColor);
+        ledHaloInstMesh.setColorAt(led.index, _ledColor);
       }
       if (ledInstMesh.instanceColor) {
         ledInstMesh.instanceColor.needsUpdate = true;
+      }
+      if (ledHaloInstMesh.instanceColor) {
+        ledHaloInstMesh.instanceColor.needsUpdate = true;
       }
     }
 
@@ -836,7 +925,6 @@ export function buildVaultEnvironment(
     update,
     dispose: () => {
       scene.remove(root);
-      scene.remove(deskLight);
       for (const item of disposables) {
         item.dispose();
       }

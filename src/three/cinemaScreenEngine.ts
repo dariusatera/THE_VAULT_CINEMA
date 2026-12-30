@@ -351,17 +351,17 @@ export class CinemaScreenEngine {
       const g = gSum / (pixelCount * 255);
       const b = bSum / (pixelCount * 255);
 
-      // Boost saturation slightly so colored scenes bathe the dark bunker walls vividly
+      // Keep bounce light saturated yet restrained so bright photos bathe the bunker softly without washing out walls
       this.targetBounceColor.setRGB(r, g, b);
       const hsl = { h: 0, s: 0, l: 0 };
       this.targetBounceColor.getHSL(hsl);
       this.targetBounceColor.setHSL(
         hsl.h,
-        Math.min(1, hsl.s * 1.35 + 0.08),
-        Math.max(0.28, Math.min(0.68, hsl.l * 1.15)),
+        Math.min(0.95, hsl.s * 1.25 + 0.06),
+        Math.max(0.18, Math.min(0.46, hsl.l * 0.82)),
       );
 
-      this.targetLuminance = THREE.MathUtils.clamp(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.12, 1.0);
+      this.targetLuminance = THREE.MathUtils.clamp(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.1, 0.78);
     } catch {
       // Ignore cross-origin or unready video frame sampling error
     }

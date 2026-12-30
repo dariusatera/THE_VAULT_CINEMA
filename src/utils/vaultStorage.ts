@@ -9,9 +9,9 @@ const SETTINGS_KEY = 'vault_config';
 export const DEFAULT_VAULT_SETTINGS: VaultSettings = {
   pin: '0000',
   slideshowIntervalSec: 8,
-  bloomEnabled: true,
+  bloomEnabled: false,
   graphicsPreset: 'auto',
-  shadowsEnabled: false,
+  shadowsEnabled: true,
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;

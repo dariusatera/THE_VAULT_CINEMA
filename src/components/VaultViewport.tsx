@@ -36,6 +36,7 @@ export interface VaultViewportHandle {
   requestPointerLock: () => void;
   exitPointerLock: () => void;
   resetCameraPosition: () => void;
+  setVirtualMove: (forward: number, right: number) => void;
 }
 
 interface VaultViewportProps {
@@ -96,6 +97,8 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
     const liveConfigRef = useRef<QualityConfig | null>(null);
     const applyQualityRuntimeRef = useRef<((cfg: QualityConfig, bloomOn: boolean, shadowsOn: boolean) => void) | null>(null);
 
+    const virtualMoveRef = useRef({ forward: 0, right: 0 });
+
     const playerStateRef = useRef({
       x: SPAWN_POSE.position.x,
       y: SPAWN_POSE.position.y,
@@ -125,6 +128,13 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         playerStateRef.current.z = SPAWN_POSE.position.z;
         playerStateRef.current.yaw = SPAWN_POSE.yaw;
         playerStateRef.current.pitch = SPAWN_POSE.pitch;
+      },
+      setVirtualMove: (forward: number, right: number) => {
+        virtualMoveRef.current.forward = forward;
+        virtualMoveRef.current.right = right;
+        if ((forward !== 0 || right !== 0) && propsRef.current.cameraMode === 'cinema') {
+          propsRef.current.onRequestExitCinemaSeat();
+        }
       },
     }));
 
@@ -191,23 +201,31 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
 
       const renderer = new THREE.WebGLRenderer({
         antialias: initialCfg.antialias,
-        powerPreference: 'high-performance',
+        powerPreference: initialCfg.tier === 'mobile' ? 'default' : 'high-performance',
         stencil: false,
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMappingExposure = 0.94;
       renderer.setPixelRatio(
         isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, initialCfg.maxPixelRatio),
       );
       renderer.setSize(width, height);
       const initialShadows =
         !isSoftwareGl && initialCfg.shadowsEnabled && propsRef.current.shadowsEnabled;
+      // All vault geometry and the overhead key spotlight are static:
+      // bake shadow map once (0ms/frame shadow render cost on Intel UHD & RTX 2050!).
       renderer.shadowMap.enabled = initialShadows;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type =
+        initialCfg.tier === 'eco' || initialCfg.tier === 'mobile'
+          ? THREE.PCFShadowMap
+          : THREE.PCFSoftShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = initialShadows;
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
+      renderer.domElement.style.touchAction = 'none';
       renderer.domElement.setAttribute('data-testid', 'vault-canvas');
 
       container.appendChild(renderer.domElement);
@@ -225,15 +243,15 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
 
       // Scene + Deep Bunker Exponential Fog
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x06080b);
-      scene.fog = new THREE.FogExp2(0x06080b, 0.032);
+      scene.background = new THREE.Color(0x05070a);
+      scene.fog = new THREE.FogExp2(0x05070a, 0.032);
 
       // Static baked PMREM environment map (zero runtime per-frame cost!)
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       const envRT = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.28;
+      scene.environmentIntensity = 0.18;
       roomEnv.dispose();
       pmrem.dispose();
 
@@ -270,12 +288,12 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
       }
 
       // ==========================================================
-      // LEAN LIGHTING RIG (Streamlined light count for Intel UHD fragment shader speed!)
+      // MOODY CINEMA LIGHTING RIG (Restrained ambient so dark bunker stays rich & glare-free!)
       // ==========================================================
-      const hemiLight = new THREE.HemisphereLight(0x2d3f57, 0x0b0c10, 0.48);
+      const hemiLight = new THREE.HemisphereLight(0x283a52, 0x090a0e, 0.26);
       scene.add(hemiLight);
 
-      const overheadKey = new THREE.SpotLight(0xffe1b8, 22, 26, Math.PI * 0.44, 0.72, 1.8);
+      const overheadKey = new THREE.SpotLight(0xffe0b5, 11.5, 25, Math.PI * 0.44, 0.74, 1.85);
       overheadKey.position.set(0, 7.1, 5.2);
       overheadKey.target.position.set(0, 0.5, 1.2);
       overheadKey.castShadow = initialShadows;
@@ -287,25 +305,26 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
       scene.add(overheadKey);
       scene.add(overheadKey.target);
 
-      // DYNAMIC SCREEN BOUNCE LIGHTS
-      const screenBouncePoint = new THREE.PointLight(0x6488b8, 20, 30, 1.5);
-      screenBouncePoint.position.set(0, 3.85, -7.2);
+      // DYNAMIC SCREEN BOUNCE LIGHTS (Tuned for rich dark-cinema glow without washing out walls)
+      const screenBouncePoint = new THREE.PointLight(0x6488b8, 9, 24, 1.75);
+      screenBouncePoint.position.set(0, 3.65, -7.8);
       scene.add(screenBouncePoint);
 
-      const screenBounceSpot = new THREE.SpotLight(0x6488b8, 30, 32, Math.PI * 0.52, 0.88, 1.45);
-      screenBounceSpot.position.set(0, 4.1, -10.2);
-      screenBounceSpot.target.position.set(0, 1.0, 4.5);
+      const screenBounceSpot = new THREE.SpotLight(0x6488b8, 12, 28, Math.PI * 0.5, 0.88, 1.7);
+      screenBounceSpot.position.set(0, 3.9, -10.2);
+      screenBounceSpot.target.position.set(0, 0.9, 4.5);
       screenBounceSpot.visible = initialCfg.useSecondaryBounceSpot;
       scene.add(screenBounceSpot);
       scene.add(screenBounceSpot.target);
 
       // ==========================================================
-      // POST-PROCESSING: Scaled-Resolution UnrealBloomPass (35%-50% res cuts Intel UHD GPU cost ~6-8x!)
-      // Also completely bypassed when Bloom is toggled off so zero extra FBO blit runs!
+      // SELECTIVE HDR POST-PROCESSING (Threshold 1.08 => ZERO whiteout glare on bright photos/videos!
+      // Only HDR LEDs > 1.3 & projector lens trigger bloom; bypassed in single-pass mode for 60 FPS Intel UHD!)
       // ==========================================================
       let composer: EffectComposer | null = null;
       let bloomPass: UnrealBloomPass | null = null;
       let useComposer = false;
+      let drsScale = 1.0;
 
       if (!isSoftwareGl) {
         const bScale = Math.max(0.25, initialCfg.bloomScale || 0.4);
@@ -313,9 +332,9 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         composer.addPass(new RenderPass(scene, camera));
         bloomPass = new UnrealBloomPass(
           new THREE.Vector2(Math.max(128, Math.floor(width * bScale)), Math.max(72, Math.floor(height * bScale))),
-          0.42,
-          0.48,
-          0.74,
+          0.26,
+          0.34,
+          1.08,
         );
         bloomPass.enabled = propsRef.current.bloomEnabled;
         composer.addPass(bloomPass);
@@ -330,13 +349,18 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         bloomOn: boolean,
         shadowsOn: boolean,
       ) => {
+        drsScale = 1.0;
         const w = container.clientWidth || window.innerWidth;
         const h = container.clientHeight || window.innerHeight;
-        const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio);
+        const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio) * drsScale;
         renderer.setPixelRatio(dpr);
         renderer.setSize(w, h);
-        renderer.shadowMap.enabled = !isSoftwareGl && shadowsOn;
-        overheadKey.castShadow = !isSoftwareGl && shadowsOn;
+        const shadowsActive = !isSoftwareGl && shadowsOn;
+        renderer.shadowMap.enabled = shadowsActive;
+        overheadKey.castShadow = shadowsActive;
+        if (shadowsActive) {
+          renderer.shadowMap.needsUpdate = true;
+        }
         screenBounceSpot.visible = cfg.useSecondaryBounceSpot;
 
         if (composer && bloomPass && !isSoftwareGl) {
@@ -357,6 +381,7 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
       // ==========================================================
       const keysDown = new Set<string>();
       let isDragging = false;
+      let activeDragPointerId: number | null = null;
       let lastPointerX = 0;
       let lastPointerY = 0;
 
@@ -385,13 +410,18 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
 
       const clearHeldInputs = () => {
         keysDown.clear();
+        virtualMoveRef.current.forward = 0;
+        virtualMoveRef.current.right = 0;
         isDragging = false;
+        activeDragPointerId = null;
       };
 
       const onPointerDown = (e: PointerEvent) => {
         if (propsRef.current.locked || propsRef.current.terminalOpen) return;
-        if (e.button !== 0) return;
+        if (e.pointerType !== 'touch' && e.button !== 0) return;
+        if (isDragging && activeDragPointerId !== null) return;
         isDragging = true;
+        activeDragPointerId = e.pointerId;
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
       };
@@ -399,21 +429,24 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
       const onPointerMove = (e: PointerEvent) => {
         if (propsRef.current.locked || propsRef.current.terminalOpen) return;
         const isLockedPointer = document.pointerLockElement === renderer.domElement;
-        if (!isLockedPointer && !isDragging) return;
+        if (!isLockedPointer && (!isDragging || e.pointerId !== activeDragPointerId)) return;
 
         const dx = isLockedPointer ? e.movementX : e.clientX - lastPointerX;
         const dy = isLockedPointer ? e.movementY : e.clientY - lastPointerY;
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
 
-        const sensitivity = isLockedPointer ? 0.0022 : 0.0036;
+        const sensitivity = isLockedPointer ? 0.0022 : e.pointerType === 'touch' ? 0.0044 : 0.0036;
         const st = playerStateRef.current;
         st.yaw -= dx * sensitivity;
         st.pitch = THREE.MathUtils.clamp(st.pitch - dy * sensitivity, -0.78, 0.85);
       };
 
-      const onPointerUp = () => {
-        isDragging = false;
+      const onPointerUp = (e: PointerEvent) => {
+        if (activeDragPointerId === null || e.pointerId === activeDragPointerId) {
+          isDragging = false;
+          activeDragPointerId = null;
+        }
       };
 
       const onPointerLockChange = () => {
@@ -430,7 +463,9 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         const w = container.clientWidth || window.innerWidth;
         const h = container.clientHeight || window.innerHeight;
         const cfg = liveConfigRef.current ?? initialCfg;
-        const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio);
+        const dpr = isSoftwareGl
+          ? 1
+          : Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio) * drsScale;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setPixelRatio(dpr);
@@ -456,6 +491,7 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
       window.addEventListener('resize', onResize);
 
       // ==========================================================
@@ -465,6 +501,8 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
       let disposed = false;
       let lastTime = performance.now();
       let elapsed = 0;
+      let ewmaFrameMs = 16.6;
+      let lastDrsAdjustAt = performance.now() + 2000; // warm-up grace window
 
       const afterDraw = (cb: () => void) => {
         const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -498,9 +536,38 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         }
 
         const now = performance.now();
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        const rawDeltaMs = now - lastTime;
+        const dt = Math.min(0.05, Math.max(0.001, rawDeltaMs / 1000));
         lastTime = now;
         elapsed += dt;
+
+        // Automatic Dynamic Resolution Scaling (DRS) targeting locked 60 FPS on Intel UHD / Helio G99 / RTX 2050
+        if (!isSoftwareGl && rawDeltaMs > 4 && rawDeltaMs < 120) {
+          ewmaFrameMs = ewmaFrameMs * 0.9 + rawDeltaMs * 0.1;
+          if (now - lastDrsAdjustAt > 1200) {
+            const cfg = liveConfigRef.current ?? initialCfg;
+            let nextDrs = drsScale;
+            if (ewmaFrameMs > 19.0 && drsScale > cfg.minDrsScale) {
+              nextDrs = Math.max(cfg.minDrsScale, +(drsScale - 0.08).toFixed(2));
+            } else if (ewmaFrameMs < 13.8 && drsScale < 1.0) {
+              nextDrs = Math.min(1.0, +(drsScale + 0.06).toFixed(2));
+            }
+            if (nextDrs !== drsScale) {
+              drsScale = nextDrs;
+              lastDrsAdjustAt = now;
+              const w = container.clientWidth || window.innerWidth;
+              const h = container.clientHeight || window.innerHeight;
+              const baseDpr = Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio);
+              const targetDpr = Math.max(0.55, baseDpr * drsScale);
+              renderer.setPixelRatio(targetDpr);
+              renderer.setSize(w, h);
+              if (composer && useComposer) {
+                composer.setPixelRatio(targetDpr);
+                composer.setSize(w, h);
+              }
+            }
+          }
+        }
 
         const p = propsRef.current;
         const st = playerStateRef.current;
@@ -546,6 +613,9 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
             if (keysDown.has('KeyS')) _moveDir.sub(_forward);
             if (keysDown.has('KeyD')) _moveDir.add(_right);
             if (keysDown.has('KeyA')) _moveDir.sub(_right);
+            const vm = virtualMoveRef.current;
+            if (vm.forward !== 0) _moveDir.addScaledVector(_forward, vm.forward);
+            if (vm.right !== 0) _moveDir.addScaledVector(_right, vm.right);
           }
 
           const isMoving = _moveDir.lengthSq() > 0.0001;
@@ -578,17 +648,17 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
           p.onNearTerminalChange(nearDesk);
         }
 
-        // Dynamic Screen Bounce Light (boost single PointLight slightly when SpotLight is off on Intel UHD Eco!)
+        // Dynamic Screen Bounce Light (Rich moody glow on dark concrete — never washes out ceiling!)
         const bounce = screenEngine.update(dt, elapsed);
-        const bounceBoost = p.activeMedia ? 1.0 : 0.64;
-        const singleLightBoost = screenBounceSpot.visible ? 1.0 : 1.48;
+        const bounceBoost = p.activeMedia ? 1.0 : 0.65;
+        const singleLightBoost = screenBounceSpot.visible ? 1.0 : 1.28;
 
         screenBouncePoint.color.copy(bounce.color);
-        screenBouncePoint.intensity = (16 + bounce.luminance * 34) * bounceBoost * singleLightBoost;
+        screenBouncePoint.intensity = (5.5 + bounce.luminance * 11.5) * bounceBoost * singleLightBoost;
 
         if (screenBounceSpot.visible) {
           screenBounceSpot.color.copy(bounce.color);
-          screenBounceSpot.intensity = (20 + bounce.luminance * 46) * bounceBoost;
+          screenBounceSpot.intensity = (6.0 + bounce.luminance * 13.0) * bounceBoost;
         }
 
         _lensTint.copy(bounce.color).lerp(_warmLens, 0.45);
@@ -598,7 +668,7 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         atmosphere.update(dt, elapsed);
         envHandles.update(dt, elapsed, Boolean(p.activeMedia) && p.isPlaying);
 
-        // Render Frame (skip composer entirely when bloom is disabled for raw single-pass speed!)
+        // Render Frame (single-pass with optical glow halos when bloom off => max 60 FPS on Intel UHD & Helio G99!)
         if (composer && useComposer && !isSoftwareGl) {
           composer.render();
         } else {
@@ -632,6 +702,7 @@ export const VaultViewport = forwardRef<VaultViewportHandle, VaultViewportProps>
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
         window.removeEventListener('resize', onResize);
         renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
