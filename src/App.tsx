@@ -44,6 +44,7 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [nearTerminal, setNearTerminal] = useState(false);
   const [pointerLocked, setPointerLocked] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [mediaItems, setMediaItems] = useState<VaultMediaPreview[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -118,6 +119,42 @@ export default function App() {
   useEffect(() => {
     vaultAudio.setMuted(playback.isMuted);
   }, [playback.isMuted]);
+
+  // Sync browser fullscreen state (standard + WebKit prefix)
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const currentlyFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+    vaultAudio.playRelaySwitch();
+    if (currentlyFs) {
+      Promise.resolve(
+        document.exitFullscreen ? document.exitFullscreen() : doc.webkitExitFullscreen?.(),
+      ).catch(() => {});
+    } else {
+      Promise.resolve(
+        rootEl.requestFullscreen ? rootEl.requestFullscreen() : rootEl.webkitRequestFullscreen?.(),
+      ).catch(() => {});
+    }
+  }, []);
 
   const activeIndex = useMemo(
     () => mediaItems.findIndex((m) => m.id === playback.activeId),
@@ -225,12 +262,15 @@ export default function App() {
       } else if (lower === 'm') {
         e.preventDefault();
         setPlayback((prev) => ({ ...prev, isMuted: !prev.isMuted }));
+      } else if (lower === 'f') {
+        e.preventDefault();
+        handleToggleFullscreen();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [locked, terminalOpen, nearTerminal, mediaItems.length, stepMedia]);
+  }, [locked, terminalOpen, nearTerminal, mediaItems.length, stepMedia, handleToggleFullscreen]);
 
   const handleUploadFiles = useCallback(
     async (files: FileList | File[]) => {
@@ -513,6 +553,8 @@ export default function App() {
           onNextMedia={() => stepMedia(1)}
           onToggleMute={() => setPlayback((prev) => ({ ...prev, isMuted: !prev.isMuted }))}
           onLockVault={handleLockVault}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
           onVirtualMove={handleVirtualMove}
         />
       )}

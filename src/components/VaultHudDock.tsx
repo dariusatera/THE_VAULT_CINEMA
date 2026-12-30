@@ -9,6 +9,8 @@ import {
   FolderArchive,
   Footprints,
   Lock,
+  Maximize,
+  Minimize,
   MousePointerClick,
   Pause,
   Play,
@@ -41,6 +43,8 @@ interface VaultHudDockProps {
   onNextMedia: () => void;
   onToggleMute: () => void;
   onLockVault: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
   onVirtualMove: (forward: number, right: number) => void;
 }
 
@@ -65,6 +69,8 @@ export function VaultHudDock({
   onNextMedia,
   onToggleMute,
   onLockVault,
+  isFullscreen,
+  onToggleFullscreen,
   onVirtualMove,
 }: VaultHudDockProps) {
   const activeLabel = activeMedia
@@ -94,8 +100,8 @@ export function VaultHudDock({
           </div>
         </div>
 
-        {/* Subtle Top-Right Lock Button Only */}
-        <div className="pointer-events-auto flex items-center gap-2">
+        {/* Top-Right Utility Controls (First-Person Look, Fullscreen, Lock) */}
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
           {cameraMode === 'freeroam' && !pointerLocked && (
             <button
               type="button"
@@ -116,11 +122,34 @@ export function VaultHudDock({
             tabIndex={-1}
             onClick={(e) => {
               e.currentTarget.blur();
+              onToggleFullscreen();
+            }}
+            aria-pressed={isFullscreen}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            title={isFullscreen ? 'Exit Fullscreen [F]' : 'Fullscreen [F]'}
+            className={`h-9 w-9 sm:w-auto sm:px-3 flex items-center justify-center gap-1.5 bg-[#090c11]/88 border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              isFullscreen
+                ? 'border-amber-500/60 text-amber-300'
+                : 'border-white/10 text-slate-300 hover:border-amber-500/50 hover:text-white'
+            }`}
+          >
+            {isFullscreen ? (
+              <Minimize className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <Maximize className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
               onLockVault();
             }}
             aria-label="Lock Vault"
             title="Lock Vault"
-            className="h-9 px-3 flex items-center gap-1.5 bg-[#090c11]/88 border border-white/10 text-xs font-medium text-slate-300 hover:border-amber-500/50 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="h-9 px-2.5 sm:px-3 flex items-center gap-1.5 bg-[#090c11]/88 border border-white/10 text-xs font-medium text-slate-300 hover:border-amber-500/50 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             Lock
